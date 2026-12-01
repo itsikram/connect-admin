@@ -10,6 +10,7 @@ import AdminSidebar from '../../../components/AdminSidebar';
 import { API_CONFIG } from '../../../lib/config';
 import adminApi from '../../../lib/api';
 import ServerSettingsPanel from './ServerSettingsPanel';
+import AdminDrivePanel from './AdminDrivePanel';
 
 // The server only accepts app-config changes and admin uploads from a logged-in admin.
 const adminAuthHeaders = () => {
@@ -44,6 +45,12 @@ const apkErrorText = (error, fallback) => {
   }
   return error.message || fallback;
 };
+
+// Same rule as the server: letters, digits, . - _ (e.g. 2.1.8)
+const APK_VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._-]{0,39}$/;
+const cleanApkVersion = (value) => String(value || '').trim().replace(/^v(?=\d)/i, '');
+
+const formatSize = (bytes) => (bytes ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : '');
 
 const AI_PROVIDERS = [
   { id: 'gemini', label: 'Google Gemini', hint: 'Google AI Studio key. Comma-separate multiple keys for quota failover.' },
@@ -158,6 +165,12 @@ export default function SettingsPage() {
   const [apkDragging, setApkDragging] = useState(false);
   const apkJobRunning = apkJob?.state === 'downloading' || apkJob?.state === 'uploading';
   const apkBusy = apkProgress !== null || apkJobRunning;
+  // Version of the APK being uploaded; the file is saved as connect-app-<version>.apk
+  const [apkVersion, setApkVersion] = useState('');
+  const [apkMakeLatest, setApkMakeLatest] = useState(true);
+  // Every uploaded version, newest first (users pick one on the web download page)
+  const [apkVersions, setApkVersions] = useState([]);
+  const [apkVersionBusy, setApkVersionBusy] = useState('');
   const [aiSettings, setAiSettings] = useState(createEmptyAiSettings);
   const [aiLoading, setAiLoading] = useState(true);
   const [aiTesting, setAiTesting] = useState('');
@@ -247,8 +260,11 @@ export default function SettingsPage() {
     { id: 'privacy', name: 'Privacy', icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z' },
     { id: 'appearance', name: 'Appearance', icon: 'M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zM21 5a2 2 0 00-2-2h-4a2 2 0 00-2 2v12a4 4 0 004 4h4a2 2 0 002-2V5z' },
     { id: 'ai', name: 'AI', icon: 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z' },
-    { id: 'servers', name: 'Servers', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' }
+    { id: 'servers', name: 'Servers', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' },
+    { id: 'admin-drive', name: 'Admin Drive', icon: 'M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z' }
   ];
+  // Tabs that save themselves, so the page's Save button is hidden there
+  const selfSavingTabs = ['servers', 'admin-drive'];
 
   // Handle input changes
   const handleInputChange = (section, field, value) => {
@@ -303,6 +319,17 @@ export default function SettingsPage() {
       setAiLoading(false);
     }
   };
+
+  // ?tab=admin-drive opens a tab; ?gdrive=… is the result of a Google sign-in
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    if (tab) setActiveTab(tab);
+    const result = params.get('gdrive');
+    if (result === 'connected') setMessage({ type: 'success', text: `Connected ${params.get('email') || params.get('account')} as the admin Drive. All servers will use it within 30 seconds.` });
+    if (result === 'error') setMessage({ type: 'error', text: `Connecting Google Drive failed: ${params.get('message') || 'unknown error'}` });
+    if (tab || result) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -382,10 +409,69 @@ export default function SettingsPage() {
     }
   };
 
-  const apkSavedMessage = (name) => ({
+  // Server answer after an APK change: { apkUrl, appVersion, versions }
+  const applyApkState = (data) => {
+    if (!data) return;
+    if (Array.isArray(data.versions)) setApkVersions(data.versions);
+    if (data.apkUrl !== undefined) handleInputChange('general', 'apkUrl', data.apkUrl || '');
+    if (data.appVersion !== undefined) handleInputChange('general', 'appVersion', data.appVersion || '');
+  };
+
+  const apkSavedMessage = (version, latest) => ({
     type: 'success',
-    text: `${name} is in Google Drive and set as the APK URL. Set App Version to its version name and save.`,
+    text: latest
+      ? `connect-app-${version}.apk is saved and is now the latest version. Android apps on older versions will update to it.`
+      : `connect-app-${version}.apk is saved. Users can pick it on the download page; the latest version did not change.`,
   });
+
+  // Checked before an upload or copy starts
+  const readApkVersion = () => {
+    const version = cleanApkVersion(apkVersion);
+    if (!APK_VERSION_PATTERN.test(version)) {
+      setMessage({ type: 'error', text: 'Enter the APK version first, e.g. 2.1.8 (letters, numbers, . - _)' });
+      return null;
+    }
+    if (apkVersions.some((v) => v.version === version)
+      && !window.confirm(`Version ${version} already exists. Replace its APK file?`)) return null;
+    return version;
+  };
+
+  const loadApkVersions = async () => {
+    try {
+      const { data } = await adminApi.get('/apk/versions');
+      if (Array.isArray(data?.versions)) setApkVersions(data.versions);
+    } catch (_) {
+      // Older server without version history: the list stays empty
+    }
+  };
+
+  const makeApkLatest = async (row) => {
+    if (!window.confirm(`Make ${row.version} the latest version? Android apps on other versions will be offered ${row.version}.`)) return;
+    setApkVersionBusy(row.id);
+    try {
+      const { data } = await adminApi.post(`/apk/versions/${encodeURIComponent(row.id)}/latest`);
+      applyApkState(data);
+      setMessage({ type: 'success', text: `${row.version} is now the latest version.` });
+    } catch (error) {
+      setMessage({ type: 'error', text: apkErrorText(error, 'Could not change the latest version') });
+    } finally {
+      setApkVersionBusy('');
+    }
+  };
+
+  const deleteApkVersion = async (row) => {
+    if (!window.confirm(`Delete version ${row.version}? Its APK file is removed from Google Drive and users can no longer download it.`)) return;
+    setApkVersionBusy(row.id);
+    try {
+      const { data } = await adminApi.delete(`/apk/versions/${encodeURIComponent(row.id)}`);
+      applyApkState(data);
+      setMessage({ type: 'success', text: `Version ${row.version} deleted.` });
+    } catch (error) {
+      setMessage({ type: 'error', text: apkErrorText(error, 'Could not delete the version') });
+    } finally {
+      setApkVersionBusy('');
+    }
+  };
 
   // The APK goes from the browser straight to Google Drive (the API's proxy
   // rejects large uploads); the server only creates the upload and saves it.
@@ -398,14 +484,18 @@ export default function SettingsPage() {
       setMessage({ type: 'error', text: 'Choose an Android .apk file' });
       return;
     }
+    const version = readApkVersion();
+    if (!version) return;
+    const makeLatest = apkMakeLatest;
     setApkProgress(0);
     try {
-      const { data: session } = await adminApi.post('/apk/upload-session', { name: file.name, size: file.size });
+      const { data: session } = await adminApi.post('/apk/upload-session', { name: file.name, size: file.size, version });
       const driveFile = await putToDrive(session.uploadUrl, file, setApkProgress);
       setApkProgress(100);
-      const res = await adminApi.post('/apk/complete', { account: session.account, fileId: driveFile.id });
-      handleInputChange('general', 'apkUrl', res.data?.apkUrl || '');
-      setMessage(apkSavedMessage(file.name));
+      const res = await adminApi.post('/apk/complete', { account: session.account, fileId: driveFile.id, version, makeLatest });
+      applyApkState(res.data);
+      setApkVersion('');
+      setMessage(apkSavedMessage(version, res.data?.appVersion === version));
     } catch (error) {
       setMessage({
         type: 'error',
@@ -419,8 +509,10 @@ export default function SettingsPage() {
   const copyApkFromLink = async () => {
     if (!apkLink.trim() || apkBusy) return;
     setMessage({ type: '', text: '' });
+    const version = readApkVersion();
+    if (!version) return;
     try {
-      const res = await adminApi.post('/apk/from-url', { url: apkLink.trim() });
+      const res = await adminApi.post('/apk/from-url', { url: apkLink.trim(), version, makeLatest: apkMakeLatest });
       setApkJob(res.data);
     } catch (error) {
       setMessage({
@@ -438,9 +530,11 @@ export default function SettingsPage() {
         const { data } = await adminApi.get('/apk/status');
         setApkJob(data);
         if (data.state === 'done') {
-          handleInputChange('general', 'apkUrl', data.apkUrl || '');
-          setMessage(apkSavedMessage(data.name || 'The APK'));
+          applyApkState({ apkUrl: data.apkUrl, appVersion: data.appVersion });
+          loadApkVersions();
+          setMessage(apkSavedMessage(data.version, data.appVersion === data.version));
           setApkLink('');
+          setApkVersion('');
         } else if (data.state === 'failed') {
           setMessage({ type: 'error', text: data.message || 'Could not copy the APK' });
         }
@@ -453,6 +547,7 @@ export default function SettingsPage() {
 
   // A copy started before this page was opened
   useEffect(() => {
+    loadApkVersions();
     adminApi.get('/apk/status').then(({ data }) => {
       if (data?.state === 'downloading' || data?.state === 'uploading') setApkJob(data);
     }).catch(() => {});
@@ -753,6 +848,32 @@ export default function SettingsPage() {
                             {renderField('general', 'siteUrl', 'Site URL', 'url')}
                             <div className="space-y-2 sm:col-span-2">
                               {renderField('general', 'apkUrl', 'APK URL', 'url')}
+                              <div className="flex flex-wrap items-end gap-4">
+                                <label className="block">
+                                  <span className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Version of the APK you upload</span>
+                                  <input
+                                    value={apkVersion}
+                                    onChange={(e) => setApkVersion(e.target.value)}
+                                    placeholder={settings.general.appVersion ? `Latest is ${settings.general.appVersion}` : 'e.g. 2.1.8'}
+                                    maxLength={40}
+                                    disabled={apkBusy}
+                                    className="block w-48 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                  />
+                                </label>
+                                <label className="flex items-center gap-2 pb-2 text-sm text-gray-700 dark:text-gray-300">
+                                  <input
+                                    type="checkbox"
+                                    checked={apkMakeLatest}
+                                    onChange={(e) => setApkMakeLatest(e.target.checked)}
+                                    disabled={apkBusy}
+                                    className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                  />
+                                  Make it the latest version (apps update to it)
+                                </label>
+                              </div>
+                              {cleanApkVersion(apkVersion) && APK_VERSION_PATTERN.test(cleanApkVersion(apkVersion)) && (
+                                <p className="text-xs text-gray-500 dark:text-gray-400">Saved as <code>connect-app-{cleanApkVersion(apkVersion)}.apk</code></p>
+                              )}
                               <div
                                 onDragOver={(e) => { e.preventDefault(); if (!apkBusy) setApkDragging(true); }}
                                 onDragLeave={() => setApkDragging(false)}
@@ -808,12 +929,44 @@ export default function SettingsPage() {
                                 </button>
                               </div>
                               <p className="text-xs text-gray-500 dark:text-gray-400">
-                                Stored in Google Drive and set as the APK URL; the previous uploaded APK is removed. A Drive link must be shared as &quot;Anyone with the link&quot;.
+                                Stored in the admin Drive (Settings → Admin Drive). Earlier versions are kept so users can choose one on the download page. A Drive link must be shared as &quot;Anyone with the link&quot;.
                               </p>
+                              <div className="rounded-lg border border-gray-200 dark:border-gray-700">
+                                <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200 dark:border-gray-700">
+                                  <p className="text-sm font-semibold text-gray-900 dark:text-white">All versions ({apkVersions.length})</p>
+                                  <button type="button" onClick={loadApkVersions} className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300">Refresh</button>
+                                </div>
+                                {apkVersions.length === 0 ? (
+                                  <p className="px-3 py-3 text-sm text-gray-500">No versions uploaded yet.</p>
+                                ) : (
+                                  <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+                                    {apkVersions.map((row) => (
+                                      <li key={row.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                                        <div className="min-w-[160px] flex-1">
+                                          <p className="text-sm font-medium text-gray-900 dark:text-white">
+                                            {row.version}
+                                            {row.latest && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300">Latest</span>}
+                                          </p>
+                                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                                            {[row.fileName, formatSize(row.size), row.createdAt && new Date(row.createdAt).toLocaleDateString()].filter(Boolean).join(' · ')}
+                                          </p>
+                                        </div>
+                                        <a href={row.url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300">Download</a>
+                                        {!row.latest && (
+                                          <>
+                                            <button type="button" disabled={apkVersionBusy === row.id} onClick={() => makeApkLatest(row)} className="px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs text-gray-700 dark:text-gray-300 disabled:opacity-40">Make latest</button>
+                                            <button type="button" disabled={apkVersionBusy === row.id} onClick={() => deleteApkVersion(row)} className="px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs text-red-600 dark:text-red-400 disabled:opacity-40">Delete</button>
+                                          </>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
                             </div>
                             {renderField('general', 'ipaUrl', 'IPA URL', 'url')}
                           {renderField('general', 'appVersion', 'App Version', 'text', [],
-                            'Android apps on an older version download the APK URL and update themselves. Enter the APK\'s version name (e.g. 2.1.7).')}
+                            'Android apps on an older version download the APK URL and update themselves. Uploading an APK as the latest fills this in.')}
                           {renderField('general', 'isNewVersionAvailable', 'Is New Version Available', 'checkbox')}
                             {renderField('general', 'showAds', 'Show Ads', 'checkbox')}
                             {renderField('general', 'registerNewAccount', 'Register New Account', 'checkbox')}
@@ -1139,8 +1292,10 @@ export default function SettingsPage() {
 
                       {activeTab === 'servers' && <ServerSettingsPanel setMessage={setMessage} />}
 
+                      {activeTab === 'admin-drive' && <AdminDrivePanel setMessage={setMessage} />}
+
                       {/* Save Button (the Servers tab has its own) */}
-                      {activeTab !== 'servers' && (
+                      {!selfSavingTabs.includes(activeTab) && (
                       <div className="mt-8 flex justify-end">
                         <button
                           onClick={() => handleSave(activeTab)}

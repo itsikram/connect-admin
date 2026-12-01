@@ -177,10 +177,11 @@ export default function GoogleDrivePage() {
     event.preventDefault();
     const name = accountName.trim();
     if (!NAME_PATTERN.test(name)) return flash('error', 'Name must be 1-32 letters, numbers, - or _');
-    if (settings.accounts.some((a) => a.name === name) && !window.confirm(`"${name}" exists. Reconnect it with a Google account? Use the same Google account, or its existing files will stop loading.`)) return;
+    if (settings.accounts.some((a) => a.pool === 'admin' && a.name === name)) return flash('error', `"${name}" is the admin Drive's name; pick another`);
+    if (mediaAccounts.some((a) => a.name === name) && !window.confirm(`"${name}" exists. Reconnect it with a Google account? Use the same Google account, or its existing files will stop loading.`)) return;
     setConnecting(true);
     try {
-      const { data } = await api.post('/gdrive/connect', { name, returnTo: `${window.location.origin}${window.location.pathname}` });
+      const { data } = await api.post('/gdrive/connect', { name, pool: 'media', returnTo: `${window.location.origin}${window.location.pathname}` });
       window.location.href = data.url;
     } catch (error) {
       flash('error', error.response?.data?.message || 'Failed to start Google sign-in');
@@ -226,7 +227,10 @@ export default function GoogleDrivePage() {
   };
 
   const initials = admin?.fullName?.split(' ').map((part) => part[0]).join('').toUpperCase() || 'A';
-  const totalFree = (settings?.accounts || []).filter((a) => a.enabled && !a.error).reduce((sum, a) => sum + (a.free || 0), 0);
+  // APKs and admin assets have their own accounts under Settings → Admin Drive
+  const mediaAccounts = (settings?.accounts || []).filter((a) => a.pool !== 'admin');
+  const adminAccountCount = (settings?.accounts || []).length - mediaAccounts.length;
+  const totalFree = mediaAccounts.filter((a) => a.enabled && !a.error).reduce((sum, a) => sum + (a.free || 0), 0);
   const modeValue = form.uploadsEnabled === null || form.uploadsEnabled === undefined ? 'env' : form.uploadsEnabled ? 'gdrive' : 'cloudinary';
 
   return <ProtectedRoute><div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
@@ -249,17 +253,17 @@ export default function GoogleDrivePage() {
           <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5 ${settings.active ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950' : 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950'}`}>
             <div>
               <p className={`text-sm font-semibold ${settings.active ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`}>{settings.active ? 'New uploads go to Google Drive' : 'New uploads go to Cloudinary'}</p>
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{settings.active ? `${settings.accounts.filter((a) => a.enabled).length} active account(s), ${formatBytes(totalFree)} free in total` : !settings.clientConfigured ? 'Add an OAuth client below to get started.' : !settings.accounts.some((a) => a.enabled) ? 'Connect a Google account below.' : 'Google Drive is switched off below.'}</p>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{settings.active ? `${mediaAccounts.filter((a) => a.enabled).length} active account(s), ${formatBytes(totalFree)} free in total` : !settings.clientConfigured ? 'Add an OAuth client below to get started.' : !mediaAccounts.some((a) => a.enabled) ? 'Connect a Google account below.' : 'Google Drive is switched off below.'}</p>
             </div>
             <button type="button" onClick={load} className={smallButton}>Refresh</button>
           </div>
 
           <section className={cardClass}>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">Google accounts</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">New files go to the enabled account with the most free space. Files are saved in a <code>connect-uploads</code> folder in each account.</p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">New files go to the enabled account with the most free space. Files are saved in a <code>connect-uploads</code> folder in each account. APKs and admin assets use a separate Drive: <a href="/dashboard/settings/?tab=admin-drive" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-300">Settings → Admin Drive</a>{adminAccountCount > 0 ? ` (${adminAccountCount} account${adminAccountCount > 1 ? 's' : ''})` : ''}.</p>
             <div className="mt-4 divide-y divide-slate-100 dark:divide-slate-700">
-              {settings.accounts.length === 0 && <p className="py-4 text-sm text-slate-500">No accounts connected yet.</p>}
-              {settings.accounts.map((account) => <div key={account.name} className="flex flex-wrap items-center gap-4 py-4">
+              {mediaAccounts.length === 0 && <p className="py-4 text-sm text-slate-500">No accounts connected yet.</p>}
+              {mediaAccounts.map((account) => <div key={account.name} className="flex flex-wrap items-center gap-4 py-4">
                 <div className="min-w-[180px] flex-1">
                   <p className="text-sm font-semibold text-slate-900 dark:text-white">{account.name} {!account.enabled && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500 dark:bg-slate-700">Disabled</span>}{account.source === 'env' && <span className="ml-1 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-700 dark:bg-sky-900 dark:text-sky-300">from .env</span>}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{account.email || (account.source === 'env' ? 'Set in the server .env file' : '')}</p>
