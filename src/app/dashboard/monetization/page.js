@@ -41,13 +41,21 @@ export default function MonetizationPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settings, setSettings] = useState(DEFAULTS);
   const [loading, setLoading] = useState(true);
+  // The form is only shown once the live settings load: saving the page
+  // defaults would clear the payment numbers and switch every feature off
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
 
   useEffect(() => {
     let mounted = true;
     api.get('/monetization/settings')
-      .then((response) => { if (mounted) setSettings((current) => ({ ...current, ...response.data.settings })); })
+      .then((response) => {
+        if (!mounted) return;
+        if (!response?.data?.settings || typeof response.data.settings !== 'object') throw new Error('The server sent no settings.');
+        setSettings((current) => ({ ...current, ...response.data.settings }));
+        setLoaded(true);
+      })
       .catch((error) => { if (mounted) setMessage({ type: 'error', text: error?.response?.data?.message || 'Unable to load monetization settings.' }); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
@@ -59,6 +67,7 @@ export default function MonetizationPage() {
   const updatePayout = (field, value) => setSettings((current) => ({ ...current, payout: { ...current.payout, [field]: value } }));
 
   const save = async () => {
+    if (!loaded) return;
     setSaving(true);
     setMessage({ type: '', text: '' });
     try {
@@ -83,7 +92,7 @@ export default function MonetizationPage() {
           </header>
           <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
             {message.text ? <div role={message.type === 'error' ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${message.type === 'error' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>{message.text}</div> : null}
-            {loading ? <div className="rounded-xl bg-white p-8 text-center text-gray-500 dark:bg-gray-800">Loading settings…</div> : (
+            {loading ? <div className="rounded-xl bg-white p-8 text-center text-gray-500 dark:bg-gray-800">Loading settings…</div> : !loaded ? <div className="rounded-xl bg-white p-8 text-center text-gray-500 dark:bg-gray-800">The current settings could not be loaded, so editing is off to keep the live settings safe. Reload the page to try again.</div> : (
               <>
                 <section className="rounded-xl bg-white p-6 shadow-sm dark:bg-gray-800"><h2 className="text-lg font-bold text-gray-900 dark:text-white">Feature flags</h2><p className="mt-1 text-sm text-gray-500">Turn each feature on or off without an app redeploy.</p><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(FLAG_LABELS).map(([name, label]) => <label key={name} className="flex items-center justify-between rounded-lg border border-gray-200 p-3 dark:border-gray-700"><span className="text-sm text-gray-800 dark:text-gray-200">{label}</span><input type="checkbox" checked={Boolean(settings.featureFlags[name])} onChange={(event) => updateFlag(name, event.target.checked)} className="h-5 w-5 accent-indigo-600" /></label>)}</div></section>
                 <section className="rounded-xl bg-white p-6 shadow-sm dark:bg-gray-800"><h2 className="text-lg font-bold text-gray-900 dark:text-white">YouTube downloader server</h2><p className="mt-1 text-sm text-gray-500">Choose which server downloads YouTube videos. Uploads and Watch posts work the same either way.</p><div className="mt-4 grid gap-3 sm:grid-cols-2">{YT_SERVER_OPTIONS.map((option) => <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${Boolean(settings.featureFlags.ytDownloadUseLiveServer) === option.value ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-gray-200 dark:border-gray-700'}`}><input type="radio" name="ytDownloadServer" checked={Boolean(settings.featureFlags.ytDownloadUseLiveServer) === option.value} onChange={() => updateFlag('ytDownloadUseLiveServer', option.value)} className="mt-1 h-4 w-4 accent-indigo-600" /><span><span className="block text-sm font-semibold text-gray-800 dark:text-gray-200">{option.label}</span><span className="block text-xs text-gray-500">{option.detail}</span></span></label>)}</div></section>

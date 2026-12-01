@@ -145,6 +145,10 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('general');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Save stays off until the live values are loaded: saving the form's
+  // placeholders would wipe the APK link, version and sign-up switch
+  const [generalLoaded, setGeneralLoaded] = useState(false);
+  const [aiLoaded, setAiLoaded] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   // Upload progress (0-100) of an APK going to Google Drive; null when idle
   const [apkProgress, setApkProgress] = useState(null);
@@ -288,6 +292,7 @@ export default function SettingsPage() {
     try {
       const res = await adminApi.get('/ai-settings');
       applyAiPayload(res.data || {});
+      setAiLoaded(true);
       fetchCursorModels();
     } catch (error) {
       setMessage({
@@ -301,12 +306,22 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const fetchSettings = async () => {
-      let res = await axios.get(API_CONFIG.BASE_URL + '/api/connect');
-      if (res.status === 200) {
-        setSettings(prev => ({
-          ...prev,
-          general: { ...prev.general, ...res.data }
-        }));
+      try {
+        const res = await axios.get(API_CONFIG.BASE_URL + '/api/connect');
+        if (res.status === 200 && res.data && typeof res.data === 'object') {
+          setSettings(prev => ({
+            ...prev,
+            general: { ...prev.general, ...res.data }
+          }));
+          setGeneralLoaded(true);
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      } catch (error) {
+        setMessage({
+          type: 'error',
+          text: `Could not load the current settings (${error.response?.data?.message || error.message}). Saving is off so the live settings are not overwritten; reload the page to try again.`,
+        });
       }
     };
     fetchSettings();
@@ -315,6 +330,10 @@ export default function SettingsPage() {
 
   // Handle form submission
   const handleSave = async (section) => {
+    if (section === 'ai' ? !aiLoaded : !generalLoaded) {
+      setMessage({ type: 'error', text: 'The current settings have not loaded, so saving is off. Reload the page and try again.' });
+      return;
+    }
     setSaving(true);
     setMessage({ type: '', text: '' });
 
@@ -1125,7 +1144,7 @@ export default function SettingsPage() {
                       <div className="mt-8 flex justify-end">
                         <button
                           onClick={() => handleSave(activeTab)}
-                          disabled={saving || (activeTab === 'ai' && aiLoading)}
+                          disabled={saving || (activeTab === 'ai' ? aiLoading || !aiLoaded : !generalLoaded)}
                           className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {saving ? 'Saving...' : activeTab === 'ai' ? 'Save AI settings' : 'Save Changes'}
