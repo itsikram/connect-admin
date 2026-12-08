@@ -5,6 +5,7 @@ import api from '../../../lib/api';
 import { Field, Toggle, Spinner, StatusBadge, ItemMedia, inputClass, primaryButton, secondaryButton, dangerButton, errorText, isBusy, KIND_META } from './ui';
 import { aspectClass } from './options';
 import AuthorPicker from './AuthorPicker';
+import HeygenImport from './HeygenImport';
 
 const tagsToText = (tags) => (tags || []).map((t) => `#${t}`).join(' ');
 const textToTags = (text) =>
@@ -14,30 +15,33 @@ const textToTags = (text) =>
     .filter(Boolean);
 
 /** Full view of one item: preview, edit the copy, publish, regenerate. */
-export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
-  const [draft, setDraft] = useState({ title: '', caption: '', hashtags: '', authorProfile: '' });
+export default function ItemEditor({ item, heygenConfigured, onChange, onClose, onRemoved }) {
+  const [draft, setDraft] = useState({ title: '', caption: '', hashtags: '', authorProfile: '', script: '' });
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [imageIndex, setImageIndex] = useState(0);
   const [allImages, setAllImages] = useState(false);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
 
   useEffect(() => {
-    setDraft({ title: item.title || '', caption: item.caption || '', hashtags: tagsToText(item.hashtags), authorProfile: item.author || '' });
-    // Reset only when another item opens, not on every poll of this one
+    setDraft({ title: item.title || '', caption: item.caption || '', hashtags: tagsToText(item.hashtags), authorProfile: item.author || '', script: item.script || '' });
+    // Reset only when another item opens or finishes, not on every poll of this one
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, item.status === 'ready']);
+  }, [item.id, item.status === 'ready', item.status === 'awaiting']);
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => e.key === 'Escape' && !attachOpen && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, attachOpen]);
 
   const dirty =
     draft.title !== (item.title || '') ||
     draft.caption !== (item.caption || '') ||
     draft.hashtags !== tagsToText(item.hashtags) ||
-    (draft.authorProfile || '') !== (item.author || '');
+    (draft.authorProfile || '') !== (item.author || '') ||
+    (item.kind === 'video' && draft.script !== (item.script || ''));
 
   const run = async (name, fn, success) => {
     setBusy(name);
@@ -54,7 +58,25 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
   };
 
   const saveDraft = () =>
-    api.put(`/ai-studio/items/${item.id}`, { title: draft.title, caption: draft.caption, hashtags: textToTags(draft.hashtags), authorProfile: draft.authorProfile || '' }).then((r) => r.data);
+    api
+      .put(`/ai-studio/items/${item.id}`, {
+        title: draft.title,
+        caption: draft.caption,
+        hashtags: textToTags(draft.hashtags),
+        authorProfile: draft.authorProfile || '',
+        ...(item.kind === 'video' ? { script: draft.script } : {}),
+      })
+      .then((r) => r.data);
+
+  const copyScript = async () => {
+    try {
+      await navigator.clipboard.writeText(draft.script || item.script || '');
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch (_) {
+      setMessage({ type: 'error', text: 'Copy failed — select the script text and copy it manually.' });
+    }
+  };
 
   const publish = () =>
     run(
@@ -81,6 +103,8 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
 
   const ratio = item.options?.aspectRatio;
   const editable = !isBusy(item);
+  const viaApp = item.kind === 'video' && item.options?.presenter === 'heygen-app';
+  const canAttach = viaApp && ['awaiting', 'failed'].includes(item.status);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
@@ -106,11 +130,13 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
           </button>
         </div>
 
-        <div className="grid flex-1 gap-5 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className={`grid flex-1 gap-5 overflow-y-auto p-4 ${item.status === 'awaiting' ? '' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]'}`}>
           <div>
-            <div className="overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-900">
-              <ItemMedia item={item} controls imageIndex={imageIndex} className={`${aspectClass(ratio)} max-h-[60vh]`} />
-            </div>
+            {item.status !== 'awaiting' && (
+              <div className="overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-900">
+                <ItemMedia item={item} controls imageIndex={imageIndex} className={`${aspectClass(ratio)} max-h-[60vh]`} />
+              </div>
+            )}
             {item.kind === 'image' && item.images?.length > 1 && (
               <div className="mt-3">
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -141,6 +167,30 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
           </div>
 
           <div className="space-y-4">
+            {item.status === 'awaiting' && (
+              <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900 dark:border-violet-900 dark:bg-violet-950/50 dark:text-violet-100">
+                <p className="font-semibold">Record this in HeyGen with your plan credits</p>
+                <ol className="mt-1.5 space-y-1 text-xs">
+                  <li>1. Copy the script below.</li>
+                  <li>
+                    2. In the{' '}
+                    <a href="https://app.heygen.com/" target="_blank" rel="noreferrer" className="font-semibold underline">
+                      HeyGen app
+                    </a>
+                    , create an avatar video, paste the script and generate it ({ratio || '9:16'}).
+                  </li>
+                  <li>3. Come back and tap “Attach HeyGen video”.</li>
+                </ol>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={secondaryButton} onClick={copyScript}>
+                    {copied ? '✓ Copied' : '📋 Copy script'}
+                  </button>
+                  <button type="button" className={primaryButton} onClick={() => setAttachOpen(true)}>
+                    🎥 Attach HeyGen video
+                  </button>
+                </div>
+              </div>
+            )}
             {item.error && (
               <div className={`rounded-lg p-3 text-sm ${item.status === 'failed' ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'}`}>
                 {item.error}
@@ -155,7 +205,12 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
             <Field label="Hashtags">
               <input className={inputClass} value={draft.hashtags} disabled={!editable} onChange={(e) => setDraft((d) => ({ ...d, hashtags: e.target.value }))} placeholder="#connect #tips" />
             </Field>
-            {item.kind === 'video' && item.script && (
+            {item.kind === 'video' && item.status === 'awaiting' && (
+              <Field label="Presenter script" hint="Edit it if you like, then copy it into HeyGen.">
+                <textarea rows={8} className={inputClass} value={draft.script} onChange={(e) => setDraft((d) => ({ ...d, script: e.target.value }))} />
+              </Field>
+            )}
+            {item.kind === 'video' && item.status !== 'awaiting' && item.script && (
               <details className="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700">
                 <summary className="cursor-pointer font-semibold text-gray-800 dark:text-gray-100">Presenter script</summary>
                 <p className="mt-2 whitespace-pre-wrap text-gray-700 dark:text-gray-300">{item.script}</p>
@@ -191,14 +246,19 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
           <button type="button" className={dangerButton} onClick={remove} disabled={Boolean(busy)}>
             Delete
           </button>
-          {['ready', 'failed'].includes(item.status) && (
+          {canAttach && item.status === 'failed' && (
+            <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setAttachOpen(true)}>
+              🎥 Attach video
+            </button>
+          )}
+          {['ready', 'failed', 'awaiting'].includes(item.status) && !item.options?.imported && (
             <button
               type="button"
               className={secondaryButton}
               disabled={Boolean(busy)}
               onClick={() => run('regen', async () => (await api.post(`/ai-studio/items/${item.id}/regenerate`, {})).data)}
             >
-              {busy === 'regen' ? <Spinner /> : '↻'} Regenerate
+              {busy === 'regen' ? <Spinner /> : '↻'} {item.status === 'awaiting' ? 'New script' : 'Regenerate'}
             </button>
           )}
           <div className="ml-auto flex flex-wrap gap-2">
@@ -228,6 +288,19 @@ export default function ItemEditor({ item, onChange, onClose, onRemoved }) {
           </div>
         </div>
       </div>
+      {attachOpen && (
+        <HeygenImport
+          mode="attach"
+          item={item}
+          heygenConfigured={heygenConfigured}
+          onClose={() => setAttachOpen(false)}
+          onDone={(updated) => {
+            setAttachOpen(false);
+            onChange(updated);
+            setMessage({ type: 'success', text: 'Importing the video — it will be ready in a moment.' });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -100,12 +100,13 @@ const STATUS_STYLES = {
   ready: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',
   published: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200',
   failed: 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200',
+  awaiting: 'bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200',
 };
 
 export const isBusy = (item) => item?.status === 'generating' || item?.status === 'processing';
 
 export function StatusBadge({ item }) {
-  const label = item.status === 'processing' ? 'rendering' : item.status;
+  const label = item.status === 'processing' ? (item.stage === 'importing video' ? 'importing' : 'rendering') : item.status === 'awaiting' ? 'needs video' : item.status;
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[item.status] || STATUS_STYLES.ready}`}>
       {isBusy(item) && <Spinner className="h-3 w-3" />}
@@ -153,6 +154,11 @@ export function ItemMedia({ item, className = 'aspect-[4/5]', controls = false, 
         <div className="flex flex-col items-center gap-2 px-4 text-center text-white">
           <Spinner className="h-7 w-7" />
           <span className="text-xs font-semibold uppercase tracking-wide opacity-90">{item.stage || item.status}</span>
+        </div>
+      ) : item.status === 'awaiting' ? (
+        <div className="flex flex-col items-center gap-2 px-4 text-center text-white">
+          <span className="text-3xl">🎥</span>
+          <span className="text-xs font-semibold uppercase tracking-wide">Script ready — record in HeyGen</span>
         </div>
       ) : item.kind === 'text' && item.caption ? (
         <p className="line-clamp-6 px-5 text-center text-sm font-semibold leading-snug text-white drop-shadow">{item.hook || item.options?.hook || item.caption}</p>

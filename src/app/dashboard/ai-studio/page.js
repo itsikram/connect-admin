@@ -8,6 +8,7 @@ import CreatePanel from './CreatePanel';
 import LibraryPanel, { ItemCard } from './LibraryPanel';
 import SettingsPanel from './SettingsPanel';
 import ItemEditor from './ItemEditor';
+import PacksCard from './PacksCard';
 import { PROVIDER_META, errorText, isBusy } from './ui';
 
 const TABS = [
@@ -25,6 +26,7 @@ export default function AIStudioPage() {
   const [filters, setFilters] = useState({ status: 'all', kind: 'all' });
   const [openId, setOpenId] = useState(null);
   const [notice, setNotice] = useState('');
+  const [publishing, setPublishing] = useState(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -62,6 +64,24 @@ export default function AIStudioPage() {
     }, 4000);
     return () => clearInterval(timer);
   }, [upsert]);
+
+  const publishAllReady = async () => {
+    const ready = items.filter((x) => x.status === 'ready');
+    if (!ready.length || !window.confirm(`Publish ${ready.length} ready pieces now? Images and text go to the feed, videos to Watch.`)) return;
+    setPublishing(true);
+    let done = 0;
+    const failed = [];
+    for (const item of ready) {
+      try {
+        upsert((await api.post(`/ai-studio/items/${item.id}/publish`, {})).data);
+        done += 1;
+      } catch (e) {
+        failed.push(`${item.title}: ${errorText(e)}`);
+      }
+    }
+    setPublishing(false);
+    setNotice(`Published ${done} of ${ready.length}.${failed.length ? ` Failed — ${failed.join('; ')}` : ''}`);
+  };
 
   const openItem = items.find((x) => x.id === openId);
   const inProgress = items.filter(isBusy);
@@ -137,6 +157,14 @@ export default function AIStudioPage() {
                   }}
                 />
                 <aside className="space-y-3">
+                  <PacksCard
+                    disabled={!settings?.configured?.gemini || !(settings?.configured?.claude || settings?.configured?.gemini)}
+                    onError={setNotice}
+                    onCreated={(created, pack) => {
+                      created.slice().reverse().forEach(upsert);
+                      setNotice(`Generating “${pack.title}” — ${created.length} pieces. They appear in the library as they finish.`);
+                    }}
+                  />
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{inProgress.length ? `In progress (${inProgress.length})` : 'Recent'}</h3>
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
                     {(inProgress.length ? inProgress : recent).slice(0, 4).map((item) => (
@@ -153,7 +181,17 @@ export default function AIStudioPage() {
               </div>
             </div>
 
-            {tab === 'library' && <LibraryPanel items={items} loading={loading} filters={filters} onFilters={setFilters} onOpen={(item) => setOpenId(item.id)} />}
+            {tab === 'library' && (
+              <LibraryPanel
+                items={items}
+                loading={loading}
+                filters={filters}
+                onFilters={setFilters}
+                onOpen={(item) => setOpenId(item.id)}
+                onPublishAll={publishAllReady}
+                publishing={publishing}
+              />
+            )}
 
             {tab === 'settings' && <SettingsPanel settings={settings} onSaved={setSettings} />}
           </div>
@@ -162,6 +200,7 @@ export default function AIStudioPage() {
       {openItem && (
         <ItemEditor
           item={openItem}
+          heygenConfigured={Boolean(settings?.configured?.heygen)}
           onChange={upsert}
           onClose={() => setOpenId(null)}
           onRemoved={(id) => {
