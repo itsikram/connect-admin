@@ -1,10 +1,11 @@
 'use client';
 
-import { Chips, StatusBadge, ItemMedia, KIND_META } from './ui';
+import { Chips, StatusBadge, ItemMedia, KIND_META, Spinner, secondaryButton } from './ui';
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'busy', label: 'In progress' },
+  { id: 'awaiting', label: 'Needs video' },
   { id: 'ready', label: 'Ready' },
   { id: 'published', label: 'Published' },
   { id: 'failed', label: 'Failed' },
@@ -44,7 +45,8 @@ export function ItemCard({ item, onOpen }) {
   );
 }
 
-export default function LibraryPanel({ items, loading, filters, onFilters, onOpen }) {
+export default function LibraryPanel({ items, loading, filters, onFilters, onOpen, onPublishAll, publishing }) {
+  const readyCount = items.filter((item) => item.status === 'ready').length;
   const visible = items.filter((item) => {
     if (filters.kind !== 'all' && item.kind !== filters.kind) return false;
     if (filters.status === 'busy') return item.status === 'generating' || item.status === 'processing';
@@ -56,6 +58,14 @@ export default function LibraryPanel({ items, loading, filters, onFilters, onOpe
         <Chips small value={filters.status} onChange={(status) => onFilters({ ...filters, status })} options={STATUS_FILTERS} />
         <Chips small value={filters.kind} onChange={(kind) => onFilters({ ...filters, kind })} options={KIND_FILTERS} />
       </div>
+      {readyCount > 1 && (
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100">
+          <span>{readyCount} pieces are ready to publish.</span>
+          <button type="button" className={secondaryButton} disabled={publishing} onClick={onPublishAll}>
+            {publishing ? <Spinner /> : '🚀'} Publish all ready
+          </button>
+        </div>
+      )}
       {loading && !items.length ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (

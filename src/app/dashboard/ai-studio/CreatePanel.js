@@ -6,6 +6,7 @@ import { Card, Field, Chips, Toggle, Spinner, inputClass, primaryButton, seconda
 import { LANGUAGES, VOICE_LANGUAGE, TONES, FORMATS, IMAGE_STYLES, IMAGE_ASPECTS, VIDEO_ASPECTS } from './options';
 import { AvatarPicker, VoicePicker } from './HeygenPicker';
 import AuthorPicker from './AuthorPicker';
+import HeygenImport from './HeygenImport';
 
 const KINDS = ['image', 'video', 'text'];
 const WRITERS = [
@@ -27,7 +28,7 @@ const blankForm = (defaults = {}) => ({
   videoAspect: defaults.videoAspectRatio || '9:16',
   variants: 2,
   headlineText: false,
-  presenter: 'avatar',
+  presenter: 'heygen-app',
   avatarId: defaults.avatarId || '',
   voiceId: defaults.voiceId || '',
   durationSec: 40,
@@ -46,6 +47,8 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
   const [error, setError] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [avatarName, setAvatarName] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const viaApp = form.kind === 'video' && form.presenter === 'heygen-app';
 
   // Apply the saved defaults once, when they first arrive
   const appliedDefaults = useRef(false);
@@ -61,7 +64,7 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
   const missing = [];
   if (!canWrite) missing.push('Claude or Gemini (for writing)');
   if (form.kind === 'image' && !configured.gemini) missing.push('Gemini (for images)');
-  if (form.kind === 'video' && !configured.heygen) missing.push('HeyGen (for video)');
+  if (form.kind === 'video' && !viaApp && !configured.heygen) missing.push('HeyGen (for video)');
   if (form.kind === 'video' && form.presenter === 'generated' && !configured.gemini) missing.push('Gemini (for the presenter portrait)');
 
   const brainstorm = async () => {
@@ -87,7 +90,7 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
       setError('Pick a HeyGen avatar, or switch to an AI-generated presenter.');
       return;
     }
-    if (form.kind === 'video' && !form.voiceId) {
+    if (form.kind === 'video' && !viaApp && !form.voiceId) {
       setError('Pick a voice for the presenter.');
       return;
     }
@@ -96,7 +99,7 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
       const { imageAspect, videoAspect, ...rest } = form;
       const r = await api.post('/ai-studio/items', { ...rest, aspectRatio: form.kind === 'video' ? videoAspect : imageAspect });
       onCreated(r.data);
-      if (form.kind === 'video' && (form.avatarId !== settings?.defaults?.avatarId || form.voiceId !== settings?.defaults?.voiceId)) {
+      if (form.kind === 'video' && !viaApp && (form.avatarId !== settings?.defaults?.avatarId || form.voiceId !== settings?.defaults?.voiceId)) {
         // Remember the presenter for next time
         api
           .put('/ai-studio/settings', { defaults: { ...(settings?.defaults || {}), avatarId: form.avatarId, voiceId: form.voiceId } })
@@ -241,19 +244,34 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
       )}
 
       {form.kind === 'video' && (
-        <Card title="Presenter video" subtitle="Script by Claude / Gemini, rendered by HeyGen. Renders take a few minutes.">
-          <Field label="Presenter">
+        <Card
+          title="Presenter video"
+          subtitle={viaApp ? 'Claude / Gemini writes the script; you record it in the HeyGen app with your plan credits.' : 'Script by Claude / Gemini, rendered through the HeyGen API (uses HeyGen API credits).'}
+          action={
+            <button type="button" className={secondaryButton} onClick={() => setImportOpen(true)}>
+              ⬇️ Import from HeyGen
+            </button>
+          }
+        >
+          <Field label="How to make the video">
             <Chips
               small
               value={form.presenter}
               onChange={(v) => set('presenter', v)}
               options={[
-                { id: 'avatar', label: '🧑‍💼 HeyGen avatar' },
-                { id: 'generated', label: '✨ AI-generated presenter' },
+                { id: 'heygen-app', label: '🎥 Record in HeyGen app (plan credits)' },
+                { id: 'avatar', label: '🧑‍💼 HeyGen avatar via API' },
+                { id: 'generated', label: '✨ AI presenter via API' },
               ]}
             />
           </Field>
-          {form.presenter === 'avatar' ? (
+          {viaApp ? (
+            <ol className="mt-3 space-y-1.5 rounded-lg bg-violet-50 p-3 text-xs text-violet-900 dark:bg-violet-950/50 dark:text-violet-100">
+              <li>1. Tap “Write video script” — the studio writes the script and caption.</li>
+              <li>2. Copy the script into a new video in the HeyGen app and generate it (plan credits).</li>
+              <li>3. Open the item here and tap “Attach HeyGen video” — Connect copies it and it is ready to publish.</li>
+            </ol>
+          ) : form.presenter === 'avatar' ? (
             <div className="mt-4">
               {configured.heygen ? (
                 <AvatarPicker
@@ -273,9 +291,9 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
               Gemini creates a photorealistic, fictional host who fits the topic, and HeyGen brings the photo to life with lip-sync.
             </p>
           )}
-          <div className="mt-5">
+          {!viaApp && <div className="mt-5">
             <Field label="Voice">{configured.heygen ? <VoicePicker value={form.voiceId} onChange={(v) => set('voiceId', v)} language={VOICE_LANGUAGE[form.language]} /> : <p className="text-sm text-gray-500">Add your HeyGen key to choose a voice.</p>}</Field>
-          </div>
+          </div>}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <Field label={`Length: about ${form.durationSec} seconds`}>
               <input type="range" min="15" max="120" step="5" value={form.durationSec} onChange={(e) => set('durationSec', Number(e.target.value))} className="w-full accent-indigo-600" />
@@ -284,7 +302,11 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
               <Chips small value={form.videoAspect} onChange={(v) => set('videoAspect', v)} options={VIDEO_ASPECTS} />
             </Field>
           </div>
-          <Toggle label="Burn in captions" hint="Most people watch muted — subtitles keep them watching." checked={form.captions} onChange={(v) => set('captions', v)} />
+          {viaApp ? (
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">Tip: turn on captions in HeyGen — most people watch muted.</p>
+          ) : (
+            <Toggle label="Burn in captions" hint="Most people watch muted — subtitles keep them watching." checked={form.captions} onChange={(v) => set('captions', v)} />
+          )}
         </Card>
       )}
 
@@ -295,7 +317,7 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
         <div className="mt-3">
           <Toggle
             label="Publish automatically when ready"
-            hint={form.kind === 'video' ? 'Posts to Watch as soon as HeyGen finishes.' : 'Otherwise it waits in the library for your review.'}
+            hint={viaApp ? 'Posts to Watch as soon as you attach the HeyGen video.' : form.kind === 'video' ? 'Posts to Watch as soon as HeyGen finishes.' : 'Otherwise it waits in the library for your review.'}
             checked={form.autoPublish}
             onChange={(v) => set('autoPublish', v)}
           />
@@ -322,9 +344,22 @@ export default function CreatePanel({ settings, onCreated, onOpenSettings, onSet
 
       <div className="sticky bottom-3 z-10">
         <button type="button" onClick={generate} disabled={busy === 'generate' || missing.length > 0} className={`${primaryButton} w-full !py-3 text-base shadow-lg`}>
-          {busy === 'generate' ? <Spinner /> : KIND_META[form.kind].emoji} Generate {KIND_META[form.kind].label.toLowerCase()}
+          {busy === 'generate' ? <Spinner /> : KIND_META[form.kind].emoji} {viaApp ? 'Write video script' : `Generate ${KIND_META[form.kind].label.toLowerCase()}`}
         </button>
       </div>
+
+      {importOpen && (
+        <HeygenImport
+          mode="import"
+          heygenConfigured={configured.heygen}
+          defaults={{ writer: form.writer, language: form.language === 'Custom' ? form.customLanguage || 'English' : form.language, tone: form.tone, authorProfile: form.authorProfile }}
+          onClose={() => setImportOpen(false)}
+          onDone={(item) => {
+            setImportOpen(false);
+            onCreated(item);
+          }}
+        />
+      )}
     </div>
   );
 }
