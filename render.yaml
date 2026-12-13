@@ -5,6 +5,13 @@ services:
     runtime: static
     buildCommand: npm ci && npm run build
     staticPublishPath: ./out
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
     envVars:
       - key: NEXT_PUBLIC_API_URL
         sync: false # set in the Render dashboard, e.g. https://your-api.onrender.com/api
