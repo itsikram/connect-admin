@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { API_ENDPOINTS, API_CONFIG, ERROR_MESSAGES } from './config';
+import { expireAdmin } from './adminAccounts';
 
 // Helper function to get token safely (adminToken from AuthContext)
 const getToken = () => {
@@ -45,12 +46,15 @@ api.interceptors.request.use(
 api.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response?.status === 401) {
+        // A wrong password is a 401 too. It says nothing about the admin who is
+        // signed in while another account is added.
+        const isSignIn = /\/login$/.test(error.config?.url || '');
+        if (error.response?.status === 401 && !isSignIn && typeof window !== 'undefined') {
             // Token expired or invalid, redirect to login
-            if (typeof window !== 'undefined') {
+            const sent = String(error.config?.headers?.Authorization || '').replace(/^Bearer /, '');
+            const wasInUse = expireAdmin(sent);
+            if (wasInUse || !localStorage.getItem('adminToken')) {
                 localStorage.removeItem('user');
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminData');
                 window.location.href = '/login';
             }
         }

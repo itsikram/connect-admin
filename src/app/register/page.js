@@ -100,16 +100,13 @@ export default function RegisterPage() {
         return;
       }
 
-      // Use auth context to store admin data
+      // Use auth context to store admin data; it opens the dashboard
       login({
         admin_id: response.data.admin_id,
         fullName: response.data.fullName,
         email: response.data.email,
         role: response.data.role
       }, response.data.accessToken);
-      
-      // Redirect to dashboard
-      router.push('/dashboard');
     } catch (error) {
       console.error('Registration error:', error);
       

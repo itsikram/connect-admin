@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../lib/api';
 import BrandLogo from '../../components/BrandLogo';
+import { AdminAvatar } from '../../components/AdminAccountMenu';
+import { MAX_ADMIN_ACCOUNTS } from '../../lib/adminAccounts';
 import { ERROR_MESSAGES } from '../../lib/config';
 
 export default function LoginPage() {
@@ -16,14 +18,28 @@ export default function LoginPage() {
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
-  const { login, isAuthenticated, loading } = useAuth();
+  const { admin, accounts, login, switchAccount, removeAccount, isAuthenticated, loading } = useAuth();
+  const [isAdding, setIsAdding] = useState(false);
 
   // Redirect if already authenticated
   useEffect(() => {
-    if (!loading && isAuthenticated()) {
+    if (loading) return;
+    const params = new URLSearchParams(window.location.search);
+    if (isAuthenticated() && !params.has('add')) {
       router.push('/dashboard');
+      return;
     }
+    setIsAdding(isAuthenticated());
+    const email = params.get('email');
+    if (email) setFormData(prev => (prev.email ? prev : { ...prev, email }));
   }, [loading, isAuthenticated, router]);
+
+  const openAccount = (account) => {
+    if (switchAccount(account.admin_id)) return;
+    setFormData({ email: account.email || '', password: '' });
+    setErrors({ general: `${account.fullName} needs to sign in again.` });
+    document.getElementById('password')?.focus();
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -72,16 +88,16 @@ export default function LoginPage() {
         password: formData.password
       });
 
-      // Use auth context to store admin data
-      login({
+      // Use auth context to store admin data; it opens the dashboard
+      const added = login({
         admin_id: response.data.admin_id,
         fullName: response.data.fullName,
         email: response.data.email,
         role: response.data.role
       }, response.data.accessToken);
-      
-      // Redirect to dashboard
-      router.push('/dashboard');
+      if (!added) {
+        setErrors({ general: `You can stay signed in to ${MAX_ADMIN_ACCOUNTS} accounts here. Log out of one first.` });
+      }
     } catch (error) {
       console.error('Login error:', error);
       
@@ -107,9 +123,44 @@ export default function LoginPage() {
           {/* Header */}
           <div className="text-center mb-8">
             <div className="mb-4 flex justify-center"><BrandLogo className="brand-logo--login" /></div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Welcome Back</h1>
-            <p className="text-gray-600 dark:text-gray-400 mt-2">Sign in to your admin account</p>
+            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{isAdding ? 'Add an account' : 'Welcome Back'}</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-2">
+              {isAdding ? `${admin?.fullName || 'The current admin'} stays signed in.` : 'Sign in to your admin account'}
+            </p>
           </div>
+
+          {!isAdding && accounts.length > 0 && (
+            <div className="mb-8">
+              <ul className="space-y-2" aria-label="Accounts on this browser">
+                {accounts.map((account) => (
+                  <li key={account.admin_id} className="flex items-center rounded-lg border border-gray-200 dark:border-gray-600">
+                    <button
+                      type="button"
+                      onClick={() => openAccount(account)}
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-l-lg px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-700"
+                    >
+                      <AdminAvatar name={account.fullName} muted={account.expired} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{account.fullName}</span>
+                        <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
+                          {account.expired ? 'Sign in again' : account.email}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeAccount(account.admin_id)}
+                      aria-label={`Log out ${account.fullName}`}
+                      className="rounded-r-lg px-3 py-4 text-xs font-medium text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400"
+                    >
+                      Log out
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">or sign in to another account</p>
+            </div>
+          )}
 
           {/* Login Form */}
           <form onSubmit={handleSubmit} className="space-y-6">
@@ -201,12 +252,18 @@ export default function LoginPage() {
 
           {/* Footer */}
           <div className="mt-8 text-center">
+            {isAdding ? (
+              <Link href="/dashboard" className="text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 font-medium">
+                Back to the dashboard
+              </Link>
+            ) : (
             <p className="text-gray-600 dark:text-gray-400">
               Don&apos;t have an account?{' '}
               <Link href="/register" className="text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 font-medium">
                 Sign up here
               </Link>
             </p>
+            )}
           </div>
         </div>
       </div>

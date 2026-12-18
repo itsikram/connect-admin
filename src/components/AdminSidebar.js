@@ -2,12 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useAuth } from '../contexts/AuthContext';
+import AdminAccountMenu from './AdminAccountMenu';
 import BrandLogo from './BrandLogo';
 
 export default function AdminSidebar({ sidebarOpen = false, onClose }) {
   const pathname = usePathname();
-  const { admin } = useAuth();
 
   const navigation = [
     { name: 'Dashboard', href: '/dashboard', icon: 'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2-2z' },
@@ -51,7 +50,8 @@ export default function AdminSidebar({ sidebarOpen = false, onClose }) {
           </svg>
         </button>
       </div>
-      <nav className="flex-1 px-6 py-8 overflow-y-auto">
+      <AdminAccountMenu />
+      <nav className="flex-1 px-6 py-6 overflow-y-auto">
         <ul className="space-y-2">
           {navigation.map((item) => (
             <li key={item.name}>
@@ -73,13 +73,6 @@ export default function AdminSidebar({ sidebarOpen = false, onClose }) {
           ))}
         </ul>
       </nav>
-      <div className="p-6 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
-        <div className="flex items-center">
-          <div className="h-8 w-8 rounded-full bg-gray-300 dark:bg-gray-600 flex items-center justify-center">
-            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{admin?.fullName?.[0]?.toUpperCase() || 'A'}</span>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
