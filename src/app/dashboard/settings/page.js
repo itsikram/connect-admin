@@ -53,6 +53,7 @@ const cleanApkVersion = (value) => String(value || '').trim().replace(/^v(?=\d)/
 const formatSize = (bytes) => (bytes ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : '');
 
 const AI_PROVIDERS = [
+  { id: 'claude', label: 'Anthropic Claude', hint: 'API key from platform.claude.com → API keys. Starts with sk-ant-. It is billed there, apart from a claude.ai plan.' },
   { id: 'gemini', label: 'Google Gemini', hint: 'Google AI Studio key. Comma-separate multiple keys for quota failover.' },
   { id: 'openai', label: 'OpenAI ChatGPT', hint: 'From platform.openai.com. Starts with sk-.' },
   { id: 'cursor', label: 'Cursor API', hint: 'From Cursor Dashboard → API Keys. Starts with crsr_. In-app chat uses a no-repo Cloud Agent (Composer 2.5 Fast).' },
@@ -60,7 +61,22 @@ const AI_PROVIDERS = [
   { id: 'groq', label: 'Groq Cloud', hint: 'Groq API key. Stored on the server and sent only to api.groq.com.' },
 ];
 
+// The app features that use AI without the user choosing a provider
+const AI_FEATURES = [
+  { id: 'captions', label: 'Caption suggestions', hint: 'Captions for photos people post' },
+  { id: 'categories', label: 'Sorting posts', hint: 'Topics and safety labels for the feed' },
+  { id: 'fitness', label: 'Fitness', hint: 'Food photos, coach and tips' },
+  { id: 'recovery', label: 'Recovery coach', hint: 'Private health text: goes only to the one you pick, never to a backup' },
+  { id: 'chat', label: 'AI contacts in chat', hint: 'Replies when someone messages an AI contact' },
+];
+
 const AI_MODEL_OPTIONS = {
+  claude: [
+    { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 (recommended)' },
+    { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 (half the price)' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (fastest, cheapest)' },
+    { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 (most capable, double the price)' },
+  ],
   gemini: [
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (recommended)' },
     { id: 'gemini-flash-latest', label: 'Gemini Flash (latest)' },
@@ -133,16 +149,20 @@ const mergeModelOptions = (...lists) => {
 
 const createEmptyAiSettings = () => ({
   defaultProvider: 'gemini',
-  enabled: { gemini: true, openai: true, cursor: true, grok: true, groq: true },
+  enabled: { claude: true, gemini: true, openai: true, cursor: true, grok: true, groq: true },
   models: {
+    claude: 'claude-opus-5-6',
     gemini: 'gemini-3.8-flash',
     openai: 'gpt-4o-mini',
     cursor: 'composer-2.5',
     grok: 'grok-3-mini',
     groq: 'openai/gpt-oss-20b',
   },
-  keys: { gemini: '', openai: '', cursor: '', grok: '', groq: '' },
-  configured: { gemini: false, openai: false, cursor: false, grok: false, groq: false },
+  keys: { claude: '', gemini: '', openai: '', cursor: '', grok: '', groq: '' },
+  configured: { claude: false, gemini: false, openai: false, cursor: false, grok: false, groq: false },
+  features: {},
+  featureChoices: {},
+  claudeModels: [],
   cursorRepoUrl: '',
   cursorModels: mergeModelOptions(AI_MODEL_OPTIONS.cursor),
 });
@@ -287,8 +307,18 @@ export default function SettingsPage() {
       configured: { ...base.configured, ...(data.configured || {}) },
       cursorRepoUrl: data.cursorRepoUrl || '',
       cursorModels: mergeModelOptions(base.cursorModels, data.cursorModels),
-      keys: { gemini: '', openai: '', cursor: '', grok: '', groq: '' },
+      features: data.features || {},
+      featureChoices: data.featureChoices || {},
     });
+    if (data.configured?.claude) fetchClaudeModels();
+  };
+
+  // The models the saved Claude key can use
+  const fetchClaudeModels = async () => {
+    try {
+      const { data } = await adminApi.get('/ai-settings/claude-models', { timeout: 30000 });
+      setAiSettings((prev) => ({ ...prev, claudeModels: Array.isArray(data?.models) ? data.models : [] }));
+    } catch (_) {}
   };
 
   const fetchCursorModels = async () => {
@@ -371,17 +401,20 @@ export default function SettingsPage() {
           enabled: aiSettings.enabled,
           models: aiSettings.models,
           cursorRepoUrl: aiSettings.cursorRepoUrl,
+          features: aiSettings.features,
           keys: {},
         };
-        ['gemini', 'openai', 'cursor', 'grok'].forEach((provider) => {
+        AI_PROVIDERS.forEach(({ id: provider }) => {
           const value = String(aiSettings.keys?.[provider] || '').trim();
           if (value) payload.keys[provider] = value;
         });
         const res = await adminApi.put('/ai-settings', payload);
         applyAiPayload(res.data || {});
         fetchCursorModels();
-        setMessage({ type: 'success', text: 'AI settings saved. Connect apps will use these defaults immediately.' });
-        setTimeout(() => setMessage({ type: '', text: '' }), 3000);
+        const saved = { type: 'success', text: 'AI settings saved. Connect apps will use these defaults immediately.' };
+        setMessage(saved);
+        // A connection test may have put its answer there in the meantime
+        setTimeout(() => setMessage((now) => (now === saved ? { type: '', text: '' } : now)), 3000);
         return;
       }
 
@@ -1136,7 +1169,7 @@ export default function SettingsPage() {
 
                               <div className="space-y-3">
                                 <h4 className="text-md font-medium text-gray-900 dark:text-white">Default provider</h4>
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                   {AI_PROVIDERS.map((item) => {
                                     const active = aiSettings.defaultProvider === item.id;
                                     return (
@@ -1160,8 +1193,43 @@ export default function SettingsPage() {
                                 </div>
                               </div>
 
+                              {Object.keys(aiSettings.featureChoices).length > 0 && (
+                                <div className="space-y-3">
+                                  <div>
+                                    <h4 className="text-md font-medium text-gray-900 dark:text-white">Which AI does what</h4>
+                                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                      In the AI Agent people pick a provider themselves. AI Posts and AI Content Studio have their own menus. Voice to text and picture making use other services, because Claude can do neither.
+                                    </p>
+                                  </div>
+                                  <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-700 dark:border-gray-700">
+                                    {AI_FEATURES.filter((feature) => aiSettings.featureChoices[feature.id]).map((feature) => (
+                                      <label key={feature.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                                        <span>
+                                          <span className="block text-sm font-medium text-gray-900 dark:text-white">{feature.label}</span>
+                                          <span className="block text-xs text-gray-500 dark:text-gray-400">{feature.hint}</span>
+                                        </span>
+                                        <select
+                                          value={aiSettings.features[feature.id] || 'default'}
+                                          onChange={(e) => handleAiNested('features', feature.id, e.target.value)}
+                                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white sm:w-64"
+                                        >
+                                          {feature.id !== 'recovery' && <option value="default">Default provider</option>}
+                                          {aiSettings.featureChoices[feature.id].map((id) => (
+                                            <option key={id} value={id}>
+                                              {AI_PROVIDERS.find((item) => item.id === id)?.label || id}
+                                              {aiSettings.configured?.[id] ? '' : ' (no key yet)'}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
                               {AI_PROVIDERS.map((item) => {
                                 const modelOptions = mergeModelOptions(
+                                  item.id === 'claude' ? aiSettings.claudeModels : [],
                                   AI_MODEL_OPTIONS[item.id],
                                   item.id === 'cursor' ? aiSettings.cursorModels : [],
                                 );

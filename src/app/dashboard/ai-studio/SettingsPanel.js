@@ -6,7 +6,7 @@ import { Card, Field, inputClass, primaryButton, secondaryButton, dangerButton, 
 import { LANGUAGES, TONES, IMAGE_STYLES, IMAGE_ASPECTS, VIDEO_ASPECTS } from './options';
 
 const KEY_HELP = {
-  claude: 'Anthropic API key from console.anthropic.com (starts with sk-ant-).',
+  claude: 'Claude API key from platform.claude.com (starts with sk-ant-). Leave empty to reuse the key from Settings → AI.',
   gemini: 'Google AI Studio key. Leave empty to reuse the Gemini key from Settings → AI. Comma-separate several keys for quota failover.',
   heygen: 'HeyGen API key from app.heygen.com → Settings → API.',
 };
