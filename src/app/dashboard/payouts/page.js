@@ -36,6 +36,7 @@ export default function PayoutsPage() {
   const review = async (payout, action) => {
     const reason = action === 'reject' ? window.prompt('Reason for rejection') : '';
     if (action === 'reject' && !reason?.trim()) return;
+    if (action === 'approve' && !window.confirm(`Approve ৳${Number(payout.amountBDT).toFixed(2)} for ${displayUser(payout)} to ${payout.payoutAddress}?`)) return;
     setActionId(payout._id);
     setError('');
     try {

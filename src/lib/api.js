@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { API_ENDPOINTS, API_CONFIG, ERROR_MESSAGES } from './config';
 import { expireAdmin } from './adminAccounts';
+import { leavesItsPath } from './apiPath.mjs';
 
 // Helper function to get token safely (adminToken from AuthContext)
 const getToken = () => {
@@ -31,6 +32,7 @@ const api = axios.create({
 // Add request interceptor to dynamically set the token
 api.interceptors.request.use(
     (config) => {
+        if (leavesItsPath(config.url)) throw new Error('This address is not valid');
         const token = getToken();
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;

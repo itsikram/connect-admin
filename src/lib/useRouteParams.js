@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { safeId } from './apiPath.mjs';
 
 // Placeholder segment that dynamic routes are prerendered with in the static export.
 export const STATIC_PARAM = '_';
@@ -27,8 +28,8 @@ export function useRouteParams(positions) {
     const segments = window.location.pathname.split('/').filter(Boolean);
     const next = { ...params };
     for (const [name, index] of Object.entries(positions)) {
-      if (search.has(name)) next[name] = search.get(name);
-      else if (next[name] === STATIC_PARAM) next[name] = decodeURIComponent(segments[index] ?? '');
+      if (search.has(name)) next[name] = safeId(search.get(name));
+      else if (next[name] === STATIC_PARAM) next[name] = safeId(segments[index]);
     }
     setResolved(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
