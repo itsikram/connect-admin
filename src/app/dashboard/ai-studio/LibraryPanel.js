@@ -7,6 +7,7 @@ const STATUS_FILTERS = [
   { id: 'busy', label: 'In progress' },
   { id: 'awaiting', label: 'Needs video' },
   { id: 'ready', label: 'Ready' },
+  { id: 'scheduled', label: 'In line' },
   { id: 'published', label: 'Published' },
   { id: 'failed', label: 'Failed' },
 ];

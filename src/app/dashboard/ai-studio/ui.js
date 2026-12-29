@@ -99,6 +99,7 @@ const STATUS_STYLES = {
   processing: 'bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-200',
   ready: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',
   published: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200',
+  scheduled: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200',
   failed: 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200',
   awaiting: 'bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200',
 };
@@ -106,7 +107,7 @@ const STATUS_STYLES = {
 export const isBusy = (item) => item?.status === 'generating' || item?.status === 'processing';
 
 export function StatusBadge({ item }) {
-  const label = item.status === 'processing' ? (item.stage === 'importing video' ? 'importing' : 'rendering') : item.status === 'awaiting' ? 'needs video' : item.status;
+  const label = item.status === 'processing' ? (item.stage === 'importing video' ? 'importing' : 'rendering') : item.status === 'awaiting' ? 'needs video' : item.status === 'scheduled' ? 'in line' : item.status;
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[item.status] || STATUS_STYLES.ready}`}>
       {isBusy(item) && <Spinner className="h-3 w-3" />}
@@ -117,7 +118,7 @@ export function StatusBadge({ item }) {
 
 export const KIND_META = {
   image: { label: 'Image post', emoji: '🖼️', gradient: 'from-fuchsia-500 via-pink-500 to-orange-400' },
-  video: { label: 'Presenter video', emoji: '🎬', gradient: 'from-indigo-600 via-violet-500 to-sky-400' },
+  video: { label: 'Video', emoji: '🎬', gradient: 'from-indigo-600 via-violet-500 to-sky-400' },
   text: { label: 'Text post', emoji: '✍️', gradient: 'from-emerald-500 via-teal-500 to-cyan-400' },
 };
 

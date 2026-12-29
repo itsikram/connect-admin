@@ -9,10 +9,12 @@ import LibraryPanel, { ItemCard } from './LibraryPanel';
 import SettingsPanel from './SettingsPanel';
 import ItemEditor from './ItemEditor';
 import PacksCard from './PacksCard';
+import FreeContentPanel from './FreeContentPanel';
 import { PROVIDER_META, errorText, isBusy } from './ui';
 
 const TABS = [
   { id: 'create', label: '✨ Create' },
+  { id: 'free', label: '🌍 Free' },
   { id: 'library', label: '🗂️ Library' },
   { id: 'settings', label: '⚙️ Settings' },
 ];
@@ -180,6 +182,8 @@ export default function AIStudioPage() {
                 </aside>
               </div>
             </div>
+
+            {tab === 'free' && <FreeContentPanel onImported={(created) => created.slice().reverse().forEach(upsert)} />}
 
             {tab === 'library' && (
               <LibraryPanel
