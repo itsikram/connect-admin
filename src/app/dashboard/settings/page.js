@@ -11,6 +11,7 @@ import { API_CONFIG } from '../../../lib/config';
 import adminApi from '../../../lib/api';
 import ServerSettingsPanel from './ServerSettingsPanel';
 import AdminDrivePanel from './AdminDrivePanel';
+import BugButtonPanel from './BugButtonPanel';
 
 // The server only accepts app-config changes and admin uploads from a logged-in admin.
 const adminAuthHeaders = () => {
@@ -281,10 +282,11 @@ export default function SettingsPage() {
     { id: 'appearance', name: 'Appearance', icon: 'M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zM21 5a2 2 0 00-2-2h-4a2 2 0 00-2 2v12a4 4 0 004 4h4a2 2 0 002-2V5z' },
     { id: 'ai', name: 'AI', icon: 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z' },
     { id: 'servers', name: 'Servers', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' },
-    { id: 'admin-drive', name: 'Admin Drive', icon: 'M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z' }
+    { id: 'admin-drive', name: 'Admin Drive', icon: 'M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z' },
+    { id: 'bug-button', name: 'Bug button', icon: 'M8 9a4 4 0 018 0v6a4 4 0 01-8 0V9zM8 11H4m4 4H5m11-4h4m-4 4h3M9 6L7 4m8 2l2-2M12 11v8' }
   ];
   // Tabs that save themselves, so the page's Save button is hidden there
-  const selfSavingTabs = ['servers', 'admin-drive'];
+  const selfSavingTabs = ['servers', 'admin-drive', 'bug-button'];
 
   // Handle input changes
   const handleInputChange = (section, field, value) => {
@@ -1361,6 +1363,8 @@ export default function SettingsPage() {
                       {activeTab === 'servers' && <ServerSettingsPanel setMessage={setMessage} />}
 
                       {activeTab === 'admin-drive' && <AdminDrivePanel setMessage={setMessage} />}
+
+                      {activeTab === 'bug-button' && <BugButtonPanel setMessage={setMessage} />}
 
                       {/* Save Button (the Servers tab has its own) */}
                       {!selfSavingTabs.includes(activeTab) && (
